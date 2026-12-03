@@ -1,23 +1,25 @@
 import tkinter as tk
 from tkinter import ttk
-from utils import create_dialog, close_dialog
+
+from window_tools import make_dialog, make_buttons
 
 
-def show_work2(parent):
-    dialog = create_dialog(parent, "Робота2")
-    result = [None]
+def ask_text(master):
+    result = {"text": None}
+    win = make_dialog(master, "Робота2", 340, 140)
 
-    entry_var = tk.StringVar()
-    entry = ttk.Entry(dialog, textvariable=entry_var, width=30)
-    entry.pack(padx=16, pady=16)
-    entry.focus_set()
+    ttk.Label(win, text="Введіть рядок тексту:").pack(pady=(16, 6))
+    field = ttk.Entry(win, width=38)
+    field.pack(padx=16)
+    field.focus_set()
 
-    buttons = ttk.Frame(dialog)
-    buttons.pack(pady=(0, 16))
+    def accept():
+        result["text"] = field.get()
+        win.destroy()
 
-    ttk.Button(buttons, text="Так", width=10, command=lambda: close_dialog(dialog, result, entry_var.get())).pack(side="left", padx=4)
+    make_buttons(win, accept, win.destroy)
+    win.bind("<Return>", lambda event: accept())
+    win.bind("<Escape>", lambda event: win.destroy())
 
-    ttk.Button(buttons, text="Відміна", width=10, command=lambda: close_dialog(dialog, result, None)).pack(side="left", padx=4)
-
-    dialog.wait_window()
-    return result[0]
+    win.wait_window()
+    return result["text"]
