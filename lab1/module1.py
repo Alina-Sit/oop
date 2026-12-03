@@ -1,36 +1,33 @@
 import tkinter as tk
 from tkinter import ttk
-from utils import create_dialog, close_dialog
 
-GROUPS = [
-    "ІП-31", "ІП-32", "ІП-33",
-    "ІО-31", "ІО-32",
-    "СП-31", "СП-32",
-    "ТР-31", "ТР-32",
-]
+from window_tools import make_dialog, make_buttons
+
+GROUPS = ["ІМ-51", "ІМ-52", "ІМ-53", "ІМ-54", "ІМ-55",
+          "ІП-51", "ІП-52", "ІП-53", "ІПС-51", "ІС-51"]
 
 
-def show_work1(parent):
-    dialog = create_dialog(parent, "Робота1")
-    result = [None]
+def ask_group(master):
+    result = {"group": None}
+    win = make_dialog(master, "Робота1", 300, 280)
 
-    listbox = tk.Listbox(dialog, height=8, width=20, exportselection=False)
-    for group in GROUPS:
-        listbox.insert(tk.END, group)
-    listbox.select_set(0)
-    listbox.pack(padx=16, pady=(16, 8))
+    ttk.Label(win, text="Оберіть групу:").pack(pady=(14, 6))
+    box = tk.Listbox(win, height=7, exportselection=False)
+    for name in GROUPS:
+        box.insert("end", name)
+    box.pack(padx=16, fill="x")
 
-    buttons = ttk.Frame(dialog)
-    buttons.pack(pady=(0, 16))
+    def accept():
+        picked = box.curselection()
+        if picked:
+            result["group"] = box.get(picked[0])
+            win.destroy()
 
-    def on_ok():
-        selection = listbox.curselection()
-        value = listbox.get(selection[0]) if selection else None
-        close_dialog(dialog, result, value)
+    yes = make_buttons(win, accept, win.destroy)
+    yes.state(["disabled"])
+    box.bind("<<ListboxSelect>>", lambda event: yes.state(["!disabled"]))
+    box.bind("<Double-Button-1>", lambda event: accept())
+    win.bind("<Escape>", lambda event: win.destroy())
 
-    ttk.Button(buttons, text="Так", width=10, command=on_ok).pack(side="left", padx=4)
-
-    ttk.Button(buttons, text="Відміна", width=10, command=lambda: close_dialog(dialog, result, None)).pack(side="left", padx=4)
-
-    dialog.wait_window()
-    return result[0]
+    win.wait_window()
+    return result["group"]
