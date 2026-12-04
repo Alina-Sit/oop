@@ -1,94 +1,89 @@
 import random
+import sys
 import tkinter as tk
 from tkinter import ttk
 
-from ipc import MessageServer, PORT_OBJECT2
+from messenger import Inbox
 
 COLUMNS = 5
+CLIP_HEADER = "OOP-LAB6-VECTOR"
 
 
-class Object2:
-    def __init__(self, root):
-        self.root = root
-        root.title("Object2 — вектор")
-        root.geometry("460x400+20+300")
+class Object2(tk.Tk):
+    def __init__(self, inbox):
+        super().__init__()
+        self.title("Object2")
+        self.geometry("560x360+20+300")
+        self.inbox = inbox
 
-        self.info = tk.StringVar(value="Чекаю команду від Lab6...")
-        ttk.Label(root, textvariable=self.info, font=("Arial", 11)).pack(pady=8)
+        self.caption = tk.StringVar(value="Вектор ще не створено")
+        ttk.Label(self, textvariable=self.caption, padding=6).pack(anchor="w")
 
-        cols = ["row"] + [f"c{i}" for i in range(COLUMNS)]
-        self.tree = ttk.Treeview(root, columns=cols, show="headings")
-        self.tree.heading("row", text="№")
-        self.tree.column("row", width=50, anchor="center")
-        for i in range(COLUMNS):
-            self.tree.heading(f"c{i}", text=f"№{i + 1}")
-            self.tree.column(f"c{i}", width=80, anchor="e")
-        scroll = ttk.Scrollbar(root, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scroll.set)
+        names = ["c%d" % i for i in range(COLUMNS)]
+        self.table = ttk.Treeview(self, columns=names, show="headings")
+        for name in names:
+            self.table.heading(name, text="елемент [номер]")
+            self.table.column(name, width=100, anchor="center")
+        scroll = ttk.Scrollbar(self, command=self.table.yview)
+        self.table.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
-        self.tree.pack(fill="both", expand=True, padx=(8, 0), pady=(0, 8))
+        self.table.pack(fill="both", expand=True)
 
-        self.vector = []
-        self.server = MessageServer(PORT_OBJECT2, self.on_message)
-        self.server.start(root)
-        root.protocol("WM_DELETE_WINDOW", self.quit)
+        self.protocol("WM_DELETE_WINDOW", self.finish)
+        self.after(80, self.poll)
 
-    def on_message(self, msg):
-        cmd = msg.get("cmd")
-        if cmd == "ping":
-            return {"ok": True, "name": "Object2"}
-        if cmd == "place":
-            self.place(msg.get("geometry"))
-            return {"ok": True}
-        if cmd == "generate":
-            return self.generate(int(msg["n"]), float(msg["min"]), float(msg["max"]), msg.get("geometry"))
-        if cmd == "quit":
-            self.root.after(100, self.quit)
-            return {"ok": True}
-        return {"ok": False, "error": "невідома команда"}
+    def poll(self):
+        while True:
+            item = self.inbox.take()
+            if item is None:
+                break
+            message, conn = item
+            reply = self.handle(message)
+            try:
+                conn.send(reply)
+            except Exception:
+                pass
+            conn.close()
+        self.after(80, self.poll)
 
-    def place(self, geometry):
-        if geometry:
-            self.root.geometry(geometry)
-        self.root.deiconify()
-        self.root.lift()
+    def handle(self, message):
+        kind = message[0]
+        if kind == "generate":
+            return ("done", self.generate(message[1], message[2], message[3]))
+        if kind == "place":
+            self.place(*message[1:])
+            return ("done", 0)
+        if kind == "quit":
+            self.after(100, self.finish)
+            return ("bye", 0)
+        return ("error", "unknown message")
 
-    def generate(self, n, low, high, geometry):
-        if n < 1:
-            return {"ok": False, "error": "n має бути більше 0"}
-        if low > high:
-            low, high = high, low
-        self.vector = [random.uniform(low, high) for _ in range(n)]
-        self.show_vector(low, high)
-        self.place(geometry)
-        self.to_clipboard()
-        return {"ok": True, "count": n}
+    def generate(self, n, low, high):
+        values = [random.uniform(low, high) for _ in range(n)]
+        self.table.delete(*self.table.get_children())
+        for start in range(0, n, COLUMNS):
+            row = ["%.3f  [%d]" % (v, start + k) for k, v in enumerate(values[start:start + COLUMNS])]
+            self.table.insert("", "end", values=row)
+        self.caption.set("Вектор з %d дробових чисел у діапазоні [%g; %g]" % (n, low, high))
+        text = CLIP_HEADER + "\n" + "\n".join("%.6f" % v for v in values)
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.update()
+        return n
 
-    def show_vector(self, low, high):
-        self.info.set(f"Вектор з {len(self.vector)} чисел, діапазон [{low:g}; {high:g}]")
-        self.tree.delete(*self.tree.get_children())
-        for start in range(0, len(self.vector), COLUMNS):
-            part = self.vector[start:start + COLUMNS]
-            cells = [f"{v:.3f}" for v in part] + [""] * (COLUMNS - len(part))
-            self.tree.insert("", "end", values=[start + 1] + cells)
+    def place(self, x, y, width, height):
+        self.geometry("%dx%d+%d+%d" % (width, height, x, y))
+        self.attributes("-topmost", True)
+        self.after(300, lambda: self.attributes("-topmost", False))
 
-    def to_clipboard(self):
-        text = "\n".join(f"{v:.6f}" for v in self.vector)
-        self.root.clipboard_clear()
-        self.root.clipboard_append(text)
-        self.root.update()
-
-    def quit(self):
-        self.server.close()
-        self.root.destroy()
+    def finish(self):
+        self.inbox.close()
+        self.destroy()
 
 
 if __name__ == "__main__":
-    root = tk.Tk()
     try:
-        Object2(root)
+        box = Inbox("object2")
     except OSError:
-        print("Object2 вже запущений")
-        root.destroy()
-    else:
-        root.mainloop()
+        sys.exit(0)
+    Object2(box).mainloop()
