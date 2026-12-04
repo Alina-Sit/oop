@@ -2,85 +2,59 @@ import tkinter as tk
 from tkinter import ttk
 
 
-class MyTable:
-    def __init__(self, parent, columns, title="Таблиця", on_select=None, on_delete=None, on_close=None):
-        self._on_select = on_select
-        self._on_delete = on_delete
-        self._on_close = on_close
-        self._silent = False
+class MyTable(tk.Toplevel):
+    HEADERS = (("n", "№", 40), ("type", "Тип", 150), ("x1", "x1", 55),
+               ("y1", "y1", 55), ("x2", "x2", 55), ("y2", "y2", 55))
 
-        self.window = tk.Toplevel(parent)
-        self.window.title(title)
-        self.window.geometry("460x320")
-        self.window.transient(parent)
-        self.window.protocol("WM_DELETE_WINDOW", self.hide)
+    def __init__(self, master, on_select, on_delete, on_close):
+        super().__init__(master)
+        self.title("Таблиця об'єктів")
+        self.geometry("470x300")
+        self.on_select = on_select
+        self.on_delete = on_delete
+        self.on_close = on_close
+        self.silent = False
 
-        self.tree = ttk.Treeview(
-            self.window, columns=[c[0] for c in columns], show="headings", selectmode="browse"
-        )
-        for key, heading, width in columns:
-            self.tree.heading(key, text=heading)
-            self.tree.column(key, width=width, anchor="center")
-        scroll = ttk.Scrollbar(self.window, orient="vertical", command=self.tree.yview)
+        names = [h[0] for h in self.HEADERS]
+        self.tree = ttk.Treeview(self, columns=names, show="headings",
+                                 selectmode="browse")
+        for name, caption, width in self.HEADERS:
+            self.tree.heading(name, text=caption)
+            self.tree.column(name, width=width, anchor="center")
+        scroll = ttk.Scrollbar(self, command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
 
-        bottom = ttk.Frame(self.window)
-        bottom.pack(side="bottom", fill="x", padx=6, pady=6)
-        ttk.Button(bottom, text="Видалити вибраний", command=self._delete_clicked).pack(side="left")
-
+        bottom = ttk.Frame(self, padding=6)
+        bottom.pack(side="bottom", fill="x")
+        ttk.Button(bottom, text="Видалити", command=self.delete_row).pack(side="right")
+        scroll.pack(side="right", fill="y")
         self.tree.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="left", fill="y")
 
-        self.tree.bind("<<TreeviewSelect>>", self._selected)
-        self.tree.bind("<Delete>", lambda e: self._delete_clicked())
-        self.window.withdraw()
+        self.tree.bind("<<TreeviewSelect>>", self.row_picked)
+        self.tree.bind("<Delete>", lambda event: self.delete_row())
+        self.protocol("WM_DELETE_WINDOW", self.close)
 
-    def is_open(self):
-        return self.window.state() != "withdrawn"
+    def fill(self, rows, selected):
+        self.silent = True
+        self.tree.delete(*self.tree.get_children())
+        for i, row in enumerate(rows):
+            self.tree.insert("", "end", iid=str(i), values=row)
+        if selected is not None and str(selected) in self.tree.get_children():
+            self.tree.selection_set(str(selected))
+            self.tree.see(str(selected))
+        self.silent = False
 
-    def show(self):
-        self.window.deiconify()
-        self.window.lift()
-
-    def hide(self):
-        self.window.withdraw()
-        if self._on_close:
-            self._on_close()
-
-    def destroy(self):
-        self.window.destroy()
-
-    def set_rows(self, rows):
-        self._silent = True
-        try:
-            self.tree.delete(*self.tree.get_children())
-            for index, row in enumerate(rows):
-                self.tree.insert("", "end", iid=str(index), values=row)
-        finally:
-            self._silent = False
-
-    def select_row(self, index):
-        self._silent = True
-        try:
-            if index is None:
-                self.tree.selection_remove(self.tree.selection())
-            else:
-                self.tree.selection_set(str(index))
-                self.tree.see(str(index))
-        finally:
-            self._silent = False
-
-    def selected_index(self):
-        selection = self.tree.selection()
-        return int(selection[0]) if selection else None
-
-    def _selected(self, event):
-        if self._silent:
+    def row_picked(self, event):
+        if self.silent:
             return
-        if self._on_select:
-            self._on_select(self.selected_index())
+        picked = self.tree.selection()
+        self.on_select(int(picked[0]) if picked else None)
 
-    def _delete_clicked(self):
-        index = self.selected_index()
-        if index is not None and self._on_delete:
-            self._on_delete(index)
+    def delete_row(self):
+        picked = self.tree.selection()
+        if picked:
+            self.on_delete(int(picked[0]))
+
+    def close(self):
+        self.destroy()
+        self.on_close()

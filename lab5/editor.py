@@ -1,153 +1,103 @@
-from shapes import registered, create
-
-N = 128
-FILE_HEADER = "# MyEditor shapes v1"
+from figures import find_figure
 
 
 class MyEditor:
-    _creating = False
+    _allowed = False
 
     def __init__(self):
-        if not MyEditor._creating:
-            raise RuntimeError("MyEditor - Singleton: використовуйте MyEditor.instance()")
-        self.pcshape = [None] * N
-        self.count = 0
-        self.current_key = "rectangle"
-        self.current_shape = None
+        if not MyEditor._allowed:
+            raise RuntimeError("Use MyEditor.instance()")
+        self.figures = []
+        self.kind = None
+        self.current = None
         self.selected = None
-        self._listeners = []
+        self.listeners = []
 
     @staticmethod
     def instance():
-        factory = MyEditor.instance
-        if not hasattr(factory, "static_obj"):
-            MyEditor._creating = True
+        holder = MyEditor.instance
+        if not hasattr(holder, "static_obj"):
+            MyEditor._allowed = True
             try:
-                factory.static_obj = MyEditor()
+                holder.static_obj = MyEditor()
             finally:
-                MyEditor._creating = False
-        return factory.static_obj
+                MyEditor._allowed = False
+        return holder.static_obj
 
-    def __copy__(self):
-        raise TypeError("Singleton не можна копіювати")
+    def add_listener(self, callback):
+        self.listeners.append(callback)
 
-    def __deepcopy__(self, memo):
-        raise TypeError("Singleton не можна копіювати")
+    def notify(self):
+        for callback in self.listeners:
+            callback()
 
-    def add_listener(self, listener):
-        self._listeners.append(listener)
+    def choose(self, kind):
+        self.kind = kind
 
-    def _notify(self, event):
-        for listener in list(self._listeners):
-            listener(event)
-
-    def type_names(self):
-        return [(cls.KEY, cls.NAME) for cls in registered()]
-
-    def set_type(self, key):
-        self.current_key = key
-
-    def shapes(self):
-        return self.pcshape[:self.count]
-
-    def is_full(self):
-        return self.count >= N
-
-    def on_lbdown(self, x, y):
-        if self.is_full():
-            return False
-        self.current_shape = create(self.current_key)
-        self.current_shape.set_start((x, y))
-        return True
-
-    def on_mouse_move(self, canvas, x, y):
-        if self.current_shape:
-            self.current_shape.show_rubber(canvas, (x, y))
-
-    def on_lbup(self, canvas, x, y):
-        if not self.current_shape:
+    def press(self, x, y):
+        if self.kind is None:
             return
+        self.current = self.kind()
+        self.current.begin(x, y)
+
+    def drag(self, canvas, x, y):
+        if self.current is None:
+            return
+        self.current.stretch(x, y)
+        self.current.sketch(canvas)
+
+    def release(self, canvas, x, y):
+        if self.current is None:
+            return
+        self.current.stretch(x, y)
         canvas.delete("rubber")
-        self.current_shape.set_end((x, y))
-        self.pcshape[self.count] = self.current_shape
-        self.count += 1
-        self.current_shape = None
+        self.figures.append(self.current)
+        self.current = None
         self.selected = None
-        self._notify("shapes")
+        self.notify()
 
     def select(self, index):
-        if index is not None and not (0 <= index < self.count):
+        if index is not None and not 0 <= index < len(self.figures):
             index = None
         if index != self.selected:
             self.selected = index
-            self._notify("selection")
+            self.notify()
 
     def remove(self, index):
-        if not (0 <= index < self.count):
-            return False
-        for i in range(index, self.count - 1):
-            self.pcshape[i] = self.pcshape[i + 1]
-        self.count -= 1
-        self.pcshape[self.count] = None
-        self.selected = None
-        self._notify("shapes")
-        return True
-
-    def clear(self):
-        self.pcshape = [None] * N
-        self.count = 0
-        self.current_shape = None
-        self.selected = None
-        self._notify("shapes")
+        if 0 <= index < len(self.figures):
+            del self.figures[index]
+            self.selected = None
+            self.notify()
 
     def rows(self):
         result = []
-        for i, shape in enumerate(self.shapes(), start=1):
-            result.append((i, shape.NAME, shape.start[0], shape.start[1], shape.end[0], shape.end[1]))
+        for i, figure in enumerate(self.figures):
+            result.append((i + 1, figure.title) + figure.first + figure.second)
         return result
 
-    def repaint(self, canvas):
-        canvas.delete("all")
-        for shape in self.shapes():
-            shape.show(canvas)
-        if self.selected is not None:
-            x1, y1, x2, y2 = self.shapes()[self.selected].bbox()
-            pad = 5
-            canvas.create_rectangle(
-                x1 - pad, y1 - pad, x2 + pad, y2 + pad,
-                outline="red", width=2, dash=(6, 3), tags="selection"
-            )
-
     def save(self, path):
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(FILE_HEADER + "\n")
-            for shape in self.shapes():
-                key, x1, y1, x2, y2 = shape.to_record()
-                f.write(f"{key} {x1} {y1} {x2} {y2}\n")
-        return self.count
+        with open(path, "w", encoding="utf-8") as out:
+            for figure in self.figures:
+                out.write(figure.to_line() + "\n")
 
     def load(self, path):
         loaded = []
         skipped = 0
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#"):
+        with open(path, encoding="utf-8") as src:
+            for line in src:
+                parts = line.split()
+                if not parts:
                     continue
+                kind = find_figure(parts[0])
                 try:
-                    key, *numbers = line.split()
-                    x1, y1, x2, y2 = (int(v) for v in numbers)
-                    shape = create(key)
-                except (ValueError, KeyError):
+                    numbers = [int(p) for p in parts[1:]]
+                except ValueError:
+                    numbers = []
+                if kind is None or len(numbers) != 4:
                     skipped += 1
                     continue
-                shape.set_start((x1, y1))
-                shape.set_end((x2, y2))
-                loaded.append(shape)
-        loaded = loaded[:N]
-        self.pcshape = loaded + [None] * (N - len(loaded))
-        self.count = len(loaded)
-        self.current_shape = None
+                loaded.append(kind.from_values(*numbers))
+        self.figures = loaded
         self.selected = None
-        self._notify("shapes")
+        self.notify()
         return len(loaded), skipped
