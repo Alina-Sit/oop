@@ -1,39 +1,64 @@
-import math
 import tkinter as tk
 
 SIZE = 24
+INK = "#000000"
+PINK = "#ffc0cb"
 
 
-def _dot(img, x, y):
-    img.put("black", to=(x, y, x + 2, y + 2))
+def _blank():
+    return [[None] * SIZE for _ in range(SIZE)]
 
 
-def make_icon(kind):
+def _to_image(grid):
     img = tk.PhotoImage(width=SIZE, height=SIZE)
-
-    if kind == "point":
-        cx, cy = 12, 12
-        for dx in range(-4, 5):
-            for dy in range(-4, 5):
-                if dx * dx + dy * dy <= 16:
-                    img.put("black", to=(cx + dx, cy + dy))
-
-    elif kind == "line":
-        for t in range(16):
-            _dot(img, 3 + t, 19 - t)
-
-    elif kind == "rectangle":
-        for x in range(4, 20):
-            _dot(img, x, 6)
-            _dot(img, x, 16)
-        for y in range(6, 18):
-            _dot(img, 4, y)
-            _dot(img, 19, y)
-
-    elif kind == "ellipse":
-        for a in range(0, 360, 3):
-            x = 11 + round(8 * math.cos(math.radians(a)))
-            y = 11 + round(6 * math.sin(math.radians(a)))
-            _dot(img, x, y)
-
+    for y, row in enumerate(grid):
+        for x, color in enumerate(row):
+            if color is None:
+                img.transparency_set(x, y, True)
+            else:
+                img.put(color, (x, y))
     return img
+
+
+def dot_icon():
+    g = _blank()
+    c = SIZE // 2
+    for y in range(SIZE):
+        for x in range(SIZE):
+            if (x - c) ** 2 + (y - c) ** 2 <= 16:
+                g[y][x] = INK
+    return _to_image(g)
+
+
+def line_icon():
+    g = _blank()
+    for i in range(3, 21):
+        g[SIZE - 1 - i][i] = INK
+        g[SIZE - 2 - i][i] = INK
+    return _to_image(g)
+
+
+def box_icon():
+    g = _blank()
+    for x in range(3, 21):
+        g[6][x] = g[17][x] = INK
+    for y in range(6, 18):
+        g[y][3] = g[y][20] = INK
+    return _to_image(g)
+
+
+def oval_icon():
+    g = _blank()
+    cx, cy = 11.5, 11.5
+    for y in range(SIZE):
+        for x in range(SIZE):
+            v = ((x - cx) / 9.5) ** 2 + ((y - cy) / 6.5) ** 2
+            if v <= 0.72:
+                g[y][x] = PINK
+            elif v <= 1.0:
+                g[y][x] = INK
+    return _to_image(g)
+
+
+def make_all():
+    return [dot_icon(), line_icon(), box_icon(), oval_icon()]
